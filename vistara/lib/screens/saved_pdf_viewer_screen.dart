@@ -1,7 +1,11 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
+
+// Reuse the same IO shim used by report_storage_service.dart.
+import '../services/_io_stub.dart'
+    if (dart.library.io) '../services/_io_impl.dart'
+    as platform_io;
 
 import '../theme/vistara_theme.dart';
 
@@ -20,8 +24,7 @@ class SavedPdfViewerScreen extends StatefulWidget {
       _SavedPdfViewerScreenState();
 }
 
-class _SavedPdfViewerScreenState
-    extends State<SavedPdfViewerScreen> {
+class _SavedPdfViewerScreenState extends State<SavedPdfViewerScreen> {
   bool _fileExists = false;
 
   @override
@@ -31,36 +34,33 @@ class _SavedPdfViewerScreenState
   }
 
   Future<void> _checkFile() async {
-    final file = File(widget.pdfPath);
-    final exists = await file.exists();
+    if (kIsWeb) {
+      // This screen is never navigated to on web (SavedReportsScreen goes to
+      // ReportScreen instead), but guard just in case.
+      if (mounted) setState(() => _fileExists = false);
+      return;
+    }
 
+    final bytes = await platform_io.readNativeFile(widget.pdfPath);
     if (!mounted) return;
-
-    setState(() {
-      _fileExists = exists;
-    });
+    setState(() => _fileExists = bytes != null);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: VistaraColors.lilacWhite,
-
       appBar: AppBar(
         backgroundColor: VistaraColors.lilacWhite,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-
         leading: IconButton(
           icon: const Icon(
             Icons.arrow_back_rounded,
             color: VistaraColors.plumCharcoal,
           ),
-          onPressed: () {
-            Navigator.pop(context);
-          },
+          onPressed: () => Navigator.pop(context),
         ),
-
         title: Text(
           widget.filename,
           maxLines: 1,
@@ -72,7 +72,6 @@ class _SavedPdfViewerScreenState
           ),
         ),
       ),
-
       body: _buildViewer(),
     );
   }
@@ -90,9 +89,7 @@ class _SavedPdfViewerScreenState
                 size: 54,
                 color: VistaraColors.ochreAmber,
               ),
-
               const SizedBox(height: 18),
-
               const Text(
                 'PDF not found',
                 style: TextStyle(
@@ -101,9 +98,7 @@ class _SavedPdfViewerScreenState
                   color: VistaraColors.plumCharcoal,
                 ),
               ),
-
               const SizedBox(height: 8),
-
               const Text(
                 'The saved PDF could not be found on this device.',
                 textAlign: TextAlign.center,
@@ -113,9 +108,7 @@ class _SavedPdfViewerScreenState
                   color: VistaraColors.mutedText,
                 ),
               ),
-
               const SizedBox(height: 20),
-
               OutlinedButton(
                 onPressed: _checkFile,
                 child: const Text('Try Again'),
@@ -126,6 +119,8 @@ class _SavedPdfViewerScreenState
       );
     }
 
+    // pdfrx PdfViewer.file is native-only; this branch is never reached on web
+    // because _fileExists stays false when kIsWeb == true.
     return PdfViewer.file(
       widget.pdfPath,
       params: const PdfViewerParams(

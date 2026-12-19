@@ -398,6 +398,16 @@ class _AnalyzeScreenState extends State<AnalyzeScreen> {
           ),
         );
       }
+    } on AiOverloadedException catch (e) {
+      if (!mounted) return;
+
+      // Close analyzing screen if open
+      if (Navigator.canPop(context)) {
+        Navigator.pop(context);
+      }
+
+      // Show special overload recovery sheet with Retry + Demo options
+      await _showOverloadDialog(e.message);
     } catch (e) {
       if (!mounted) return;
 
@@ -419,6 +429,140 @@ class _AnalyzeScreenState extends State<AnalyzeScreen> {
           _isLoading = false;
         });
       }
+    }
+  }
+
+  // ===========================================================================
+  // GEMINI OVERLOAD RECOVERY DIALOG
+  // ===========================================================================
+
+  Future<void> _showOverloadDialog(String message) async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      isDismissible: true,
+      builder: (_) => Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: VistaraColors.lilacWhite,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(28),
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(
+                  Icons.hourglass_empty_rounded,
+                  size: 30,
+                  color: Color(0xFFD97706),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'AI Service Temporarily Busy',
+                style: GoogleFonts.poppins(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: VistaraColors.plumCharcoal,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: VistaraColors.mutedText,
+                ),
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _analyzeContract(); // Retry the analysis
+                  },
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: Text(
+                    'Retry Analysis',
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _loadDemoReport();
+                  },
+                  icon: const Icon(Icons.preview_rounded),
+                  label: Text(
+                    'Load Sample Demo Report',
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: VistaraColors.plumCharcoal,
+                    side: BorderSide(
+                      color: VistaraColors.plumCharcoal.withValues(alpha: 0.3),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // LOAD DEMO REPORT (FALLBACK FOR PRESENTATIONS)
+  // ===========================================================================
+
+  Future<void> _loadDemoReport() async {
+    try {
+      final demoReport = getDemoReport();
+
+      await _storageService.saveReport(
+        demoReport,
+        demoReport.filename,
+      );
+
+      if (!mounted) return;
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ReportScreen(report: demoReport),
+        ),
+      );
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Demo report loaded successfully'),
+          backgroundColor: VistaraColors.lowRisk,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showError('Could not load demo report: $e');
     }
   }
 

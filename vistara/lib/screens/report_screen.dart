@@ -204,6 +204,24 @@ class _ReportScreenState extends State<ReportScreen> {
               const SizedBox(height: 14),
 
               // ----------------------------------------------------
+              // PRIVACY SHIELD VERIFIED BADGE (always shown)
+              // ----------------------------------------------------
+
+              _buildPrivacyShield(),
+
+              const SizedBox(height: 14),
+
+              // ----------------------------------------------------
+              // KEY DATES & MISSING PROTECTIONS
+              // ----------------------------------------------------
+
+              if (widget.report.keyDatesAndObligations.isNotEmpty ||
+                  widget.report.missingProtections.isNotEmpty) ...[
+                _buildAuditFindings(),
+                const SizedBox(height: 14),
+              ],
+
+              // ----------------------------------------------------
               // SAVE REPORT
               // ----------------------------------------------------
 
@@ -344,6 +362,251 @@ class _ReportScreenState extends State<ReportScreen> {
             index,
           );
         },
+      ),
+    );
+  }
+
+  // ================================================================
+  // PRIVACY SHIELD VERIFIED BADGE
+  // ================================================================
+
+  Widget _buildPrivacyShield() {
+    final audit = widget.report.redactionSummary.privacyAudit;
+    final hasItems = audit.hasRedactions;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFECFDF5),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF34D399).withValues(alpha: 0.4),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF34D399).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.shield_rounded,
+                  size: 18,
+                  color: Color(0xFF059669),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Privacy Shield Verified',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF065F46),
+                      ),
+                    ),
+                    Text(
+                      hasItems
+                          ? '${audit.totalRedacted} sensitive identifier${audit.totalRedacted == 1 ? '' : 's'} masked before AI analysis'
+                          : '0 sensitive identifiers detected — PII filter active',
+                      style: GoogleFonts.poppins(
+                        fontSize: 10,
+                        color: const Color(0xFF047857),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (hasItems && audit.breakdown.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: audit.breakdown.entries.map((e) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: const Color(0xFF34D399).withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Text(
+                    '${_piiLabel(e.key)}  ×${e.value}',
+                    style: GoogleFonts.poppins(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF065F46),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _piiLabel(String type) {
+    const labels = {
+      'EMAIL': '📧 Email',
+      'PHONE': '📞 Phone',
+      'PAN_CARD': '🪪 PAN',
+      'AADHAAR': '🪪 Aadhaar',
+      'SSN': '🪪 SSN',
+      'GST': '📋 GST',
+    };
+    return labels[type] ?? type;
+  }
+
+  // ================================================================
+  // KEY DATES & MISSING PROTECTIONS AUDIT CARD
+  // ================================================================
+
+  Widget _buildAuditFindings() {
+    final dates = widget.report.keyDatesAndObligations;
+    final missing = widget.report.missingProtections;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: VistaraColors.lavenderGray.withValues(alpha: 0.18),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Key Dates & Missing Protections',
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: VistaraColors.plumCharcoal,
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (dates.isNotEmpty) ...[
+            Row(
+              children: [
+                const Icon(Icons.calendar_today_outlined,
+                    size: 15, color: Color(0xFFD97706)),
+                const SizedBox(width: 6),
+                Text(
+                  'Key Dates & Obligations',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF92400E),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...dates.map((d) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        margin: const EdgeInsets.only(top: 5),
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD97706),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              d.dateOrPeriod,
+                              style: GoogleFonts.poppins(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: VistaraColors.plumCharcoal,
+                              ),
+                            ),
+                            Text(
+                              d.obligation,
+                              style: GoogleFonts.poppins(
+                                fontSize: 10.5,
+                                height: 1.4,
+                                color: VistaraColors.mutedText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+          ],
+          if (dates.isNotEmpty && missing.isNotEmpty)
+            const Divider(height: 20),
+          if (missing.isNotEmpty) ...[
+            Row(
+              children: [
+                const Icon(Icons.block_rounded,
+                    size: 15, color: Color(0xFFB45309)),
+                const SizedBox(width: 6),
+                Text(
+                  'Missing Protections',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF92400E),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...missing.map((m) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 3),
+                        child: Icon(Icons.warning_amber_rounded,
+                            size: 14, color: Color(0xFFD97706)),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          m,
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            height: 1.45,
+                            color: VistaraColors.bodyText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+          ],
+        ],
       ),
     );
   }

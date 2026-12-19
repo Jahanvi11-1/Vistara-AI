@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../services/report_storage_service.dart';
 import '../theme/vistara_theme.dart';
 
-
+import 'report_screen.dart';
 import 'saved_pdf_viewer_screen.dart';
 
 class SavedReportsScreen extends StatefulWidget {
@@ -53,27 +53,34 @@ class _SavedReportsScreenState
   }
 
   // ================================================================
-  // OPEN ACTUAL SAVED PDF
+  // OPEN SAVED PDF / REPORT
+  //
+  // Web  : PDF bytes are stored in SharedPreferences; open the in-app
+  //        ReportScreen so the user can review the analysis.
+  // Native: Read the PDF from disk and open the PDF viewer.
   // ================================================================
 
-  Future<void> _openSavedPdf(
-      SavedReport savedReport,
-      ) async {
-    final file = File(
-      savedReport.pdfPath,
-    );
-
-    if (!await file.exists()) {
+  Future<void> _openSavedPdf(SavedReport savedReport) async {
+    if (kIsWeb || savedReport.isWebKey) {
+      // On web we cannot open a native PDF viewer; show the report screen.
       if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'The saved PDF could not be found.',
-          ),
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ReportScreen(report: savedReport.report),
         ),
       );
+      return;
+    }
 
+    // Native: verify file still exists before opening viewer.
+    final bytes = await _storageService.loadPdfBytes(savedReport);
+
+    if (bytes == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('The saved PDF could not be found.')),
+      );
       return;
     }
 
@@ -464,28 +471,22 @@ class _SavedReportsScreenState
 
                 Row(
                   children: [
-                    const Icon(
-                      Icons
-                          .picture_as_pdf_outlined,
+                    Icon(
+                      kIsWeb || savedReport.isWebKey
+                          ? Icons.open_in_new_rounded
+                          : Icons.picture_as_pdf_outlined,
                       size: 15,
-                      color:
-                      VistaraColors
-                          .ochreAmber,
+                      color: VistaraColors.ochreAmber,
                     ),
-
                     const SizedBox(width: 5),
-
                     Text(
-                      'Tap to open PDF',
-
-                      style:
-                      GoogleFonts.poppins(
+                      kIsWeb || savedReport.isWebKey
+                          ? 'Tap to view report'
+                          : 'Tap to open PDF',
+                      style: GoogleFonts.poppins(
                         fontSize: 9,
-                        fontWeight:
-                        FontWeight.w600,
-                        color:
-                        VistaraColors
-                            .ochreAmber,
+                        fontWeight: FontWeight.w600,
+                        color: VistaraColors.ochreAmber,
                       ),
                     ),
                   ],

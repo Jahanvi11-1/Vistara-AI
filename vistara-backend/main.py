@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import random
 import re
 import asyncio
 import tempfile
@@ -69,11 +70,18 @@ class BoundingBox(BaseModel):
     page_height: float
 
 
+class PrivacyAudit(BaseModel):
+    """Structured breakdown of PII items masked before LLM transmission."""
+    total_redacted: int = 0
+    breakdown: Dict[str, int] = {}
+
+
 class RedactionSummary(BaseModel):
     redacted_count: int = 0
     redacted_types: List[str] = []
     sanitized_preview: str = ""
     pii_boxes: List[BoundingBox] = []
+    privacy_audit: PrivacyAudit = PrivacyAudit()
 
 
 class ClauseRisk(BaseModel):
@@ -82,12 +90,18 @@ class ClauseRisk(BaseModel):
     category: str
     plain_explanation: str
     worst_case_scenario: str
+    suggested_counter_clause: str = ""  # Suggested safer wording for negotiation
 
     # Deterministic Verification & Spatial Grounding (Calculated by Vistara Extract)
     evidence_verified: bool = False
     match_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     matched_page: Optional[int] = None
     bounding_boxes: List[BoundingBox] = []
+
+
+class KeyDateObligation(BaseModel):
+    date_or_period: str
+    obligation: str
 
 
 class ContractReport(BaseModel):
@@ -99,6 +113,8 @@ class ContractReport(BaseModel):
     low_risk_count: int
     extraction_method: str = "native_pdf"  # "native_pdf", "hybrid_ocr", "raw_text", or "image_ocr"
     redaction_summary: RedactionSummary = RedactionSummary()
+    key_dates_and_obligations: List[KeyDateObligation] = []
+    missing_protections: List[str] = []
     flagged_clauses: List[ClauseRisk]
 
 
@@ -109,8 +125,7 @@ class ExtractedPage(BaseModel):
     height: float = 842.0  # Standard A4 height fallback
     used_ocr: bool = False
     words: List[dict] = []  # Stores pdfplumber word dictionaries with x0, top, x1, bottom
-
-
+    
 # ============================================================================
 # MODULE 1: PII SANITIZER & PRIVACY REDACTION ENGINE
 # ============================================================================
@@ -127,16 +142,20 @@ PII_PATTERNS = {
 def sanitize_pii(text: str) -> tuple[str, RedactionSummary]:
     """
     Replaces sensitive personal identifiers with privacy tokens before LLM transmission.
+    Returns sanitized text + detailed RedactionSummary with per-type breakdown.
     """
     sanitized = text
     total_redacted = 0
     types_found = set()
+    breakdown: Dict[str, int] = {}
 
     for label, pattern in PII_PATTERNS.items():
         matches = re.findall(pattern, sanitized)
-        if matches:
-            total_redacted += len(matches)
+        count = len(matches)
+        if count > 0:
+            total_redacted += count
             types_found.add(label)
+            breakdown[label] = count
             sanitized = re.sub(pattern, f"[REDACTED_{label}]", sanitized)
 
     preview = sanitized[:400] + ("..." if len(sanitized) > 400 else "")
@@ -144,6 +163,10 @@ def sanitize_pii(text: str) -> tuple[str, RedactionSummary]:
         redacted_count=total_redacted,
         redacted_types=sorted(list(types_found)),
         sanitized_preview=preview,
+        privacy_audit=PrivacyAudit(
+            total_redacted=total_redacted,
+            breakdown=breakdown,
+        ),
     )
     return sanitized, summary
 
@@ -665,6 +688,75 @@ def verify_report_evidence(
 
 
 # ============================================================================
+# GEMINI RETRY HELPER
+# ============================================================================
+
+# Errors that signal a transient overload rather than a permanent failure.
+_TRANSIENT_ERROR_SIGNALS = (
+    "503",
+    "UNAVAILABLE",
+    "429",
+    "RESOURCE_EXHAUSTED",
+    "overloaded",
+    "rate limit",
+    "quota",
+)
+
+MAX_RETRY_ATTEMPTS = 3
+RETRY_BASE_DELAY_S = 1.5   # seconds — doubles each attempt + jitter
+
+
+def _is_transient_error(exc: Exception) -> bool:
+    msg = str(exc).upper()
+    return any(sig.upper() in msg for sig in _TRANSIENT_ERROR_SIGNALS)
+
+
+async def _call_gemini_with_retry(
+    client: genai.Client,
+    model_name: str,
+    user_prompt: str,
+    response_schema: dict,
+) -> str:
+    """
+    Calls a single Gemini model with up to MAX_RETRY_ATTEMPTS attempts.
+    Uses exponential backoff with ±30 % jitter on transient errors.
+    Returns the raw response text, or raises the last exception.
+    """
+    last_exc: Optional[Exception] = None
+
+    for attempt in range(1, MAX_RETRY_ATTEMPTS + 1):
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    temperature=0.2,
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
+                ),
+            )
+            if response and response.text:
+                return response.text
+            raise RuntimeError(f"Empty response from {model_name}")
+        except Exception as exc:
+            last_exc = exc
+            if _is_transient_error(exc) and attempt < MAX_RETRY_ATTEMPTS:
+                delay = RETRY_BASE_DELAY_S * (2 ** (attempt - 1))
+                jitter = delay * random.uniform(-0.3, 0.3)
+                wait = max(0.5, delay + jitter)
+                print(
+                    f"⚠️  {model_name} transient error (attempt {attempt}/{MAX_RETRY_ATTEMPTS}). "
+                    f"Retrying in {wait:.1f}s — {exc}"
+                )
+                await asyncio.sleep(wait)
+                continue
+            raise  # Non-transient or final attempt — propagate immediately
+
+    raise last_exc  # Should not be reached, but satisfies type checker
+
+
+# ============================================================================
 # GEMINI ANALYSIS & SYSTEM PROMPT
 # ============================================================================
 
@@ -676,7 +768,10 @@ For every materially relevant risky clause:
 2. Preserve numbers, dates, monetary amounts, percentages, and [REDACTED_...] tokens if present.
 3. Assign severity: High, Medium, or Low.
 4. Provide category, plain_explanation, and worst_case_scenario.
-5. overall_score: integer 0-100 (0 = extremely hazardous, 100 = very safe).
+5. For High and Medium severity clauses, provide a suggested_counter_clause: a concise 1-2 sentence safer alternative wording the user can propose during negotiation.
+6. Extract key_dates_and_obligations: important dates, notice periods, lock-in durations, payment deadlines, or auto-renewal triggers.
+7. Identify missing_protections: standard safeguards absent from the agreement (e.g., missing termination notice, missing liability cap, unilateral modification/renewal, missing dispute jurisdiction).
+8. overall_score: integer 0-100 (0 = extremely hazardous, 100 = very safe).
 Return ONLY valid JSON matching the schema.
 """
 
@@ -705,6 +800,21 @@ async def analyze_with_gemini(
                 "high_risk_count": {"type": "INTEGER"},
                 "medium_risk_count": {"type": "INTEGER"},
                 "low_risk_count": {"type": "INTEGER"},
+                "key_dates_and_obligations": {
+                    "type": "ARRAY",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "date_or_period": {"type": "STRING"},
+                            "obligation": {"type": "STRING"},
+                        },
+                        "required": ["date_or_period", "obligation"],
+                    },
+                },
+                "missing_protections": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"},
+                },
                 "flagged_clauses": {
                     "type": "ARRAY",
                     "items": {
@@ -715,6 +825,7 @@ async def analyze_with_gemini(
                             "category": {"type": "STRING"},
                             "plain_explanation": {"type": "STRING"},
                             "worst_case_scenario": {"type": "STRING"},
+                            "suggested_counter_clause": {"type": "STRING"},
                         },
                         "required": [
                             "clause_text",
@@ -745,38 +856,47 @@ async def analyze_with_gemini(
         # Remove duplicates while preserving order
         candidate_models = list(dict.fromkeys(candidate_models))
 
-        response = None
-        last_error = None
+        response_text: Optional[str] = None
+        last_error: Optional[Exception] = None
 
+        # Try each model in fallback cascade, using retries for each
         for model_name in candidate_models:
-            for attempt in range(2):  # Try each model up to 2 times
-                try:
-                    response = client.models.generate_content(
-                        model=model_name,
-                        contents=user_prompt,
-                        config=types.GenerateContentConfig(
-                            system_instruction=SYSTEM_PROMPT,
-                            temperature=0.2,
-                            response_mime_type="application/json",
-                            response_schema=response_schema,
-                        ),
-                    )
-                    if response and response.text:
-                        break
-                except Exception as model_err:
-                    last_error = model_err
-                    if "503" in str(model_err) or "UNAVAILABLE" in str(model_err):
-                        print(f"⚠️ {model_name} overloaded (503). Retrying/falling back...")
-                        await asyncio.sleep(1.5)
-                        continue
-                    raise model_err
-            if response and response.text:
-                break
+            try:
+                response_text = await _call_gemini_with_retry(
+                    client=client,
+                    model_name=model_name,
+                    user_prompt=user_prompt,
+                    response_schema=response_schema,
+                )
+                print(f"✅ Successfully analyzed with model: {model_name}")
+                break  # Success — stop cascade
+            except Exception as model_err:
+                last_error = model_err
+                if not _is_transient_error(model_err):
+                    # Non-transient error — propagate immediately without trying other models
+                    raise
+                print(
+                    f"⚠️  Model {model_name} exhausted all retries. "
+                    f"Trying next model in cascade..."
+                )
+                continue
 
-        if not response or not response.text:
-            raise last_error or HTTPException(status_code=503, detail="All Gemini models are currently busy.")
+        # If all models + retries failed with transient errors, return clean 503
+        if not response_text:
+            error_detail = {
+                "error_code": "AI_OVERLOADED",
+                "message": (
+                    "The AI analysis service is temporarily busy. "
+                    "Please try again in a few moments or use the demo fallback."
+                ),
+                "technical_detail": str(last_error) if last_error else "All models unavailable",
+            }
+            raise HTTPException(
+                status_code=503,
+                detail=error_detail,
+            )
 
-        report_data = json.loads(response.text)
+        report_data = json.loads(response_text)
         report_data["filename"] = filename
         report = ContractReport(**report_data)
 

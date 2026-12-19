@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../models/contract_report.dart';
@@ -48,6 +49,17 @@ class RiskDetailScreen extends StatelessWidget {
                     const SizedBox(height: 10),
 
                     _buildOriginalClause(),
+
+                    // ===============================================
+                    // SUGGESTED SAFER WORDING (COUNTER-CLAUSE)
+                    // ===============================================
+
+                    if (risk.hasCounterClause) ...[
+                      const SizedBox(height: 24),
+                      _sectionTitle('Suggested Safer Wording'),
+                      const SizedBox(height: 10),
+                      _buildCounterClause(context),
+                    ],
 
                     const SizedBox(height: 26),
 
@@ -456,6 +468,85 @@ class RiskDetailScreen extends StatelessWidget {
               fontWeight: FontWeight.w600,
               color:
               VistaraColors.ochreAmber,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCounterClause(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0F9FF),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(
+          color: const Color(0xFF0EA5E9).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.lightbulb_outline_rounded,
+                size: 18,
+                color: const Color(0xFF0369A1),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Negotiation suggestion',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF0369A1),
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Clipboard.setData(
+                    ClipboardData(text: risk.suggestedCounterClause),
+                  );
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('Copied to clipboard'),
+                      duration: const Duration(seconds: 2),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.copy_rounded, size: 14),
+                label: Text(
+                  'Copy',
+                  style: GoogleFonts.poppins(fontSize: 11),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF0369A1),
+                  side: BorderSide(
+                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.4),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            risk.suggestedCounterClause,
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              height: 1.6,
+              color: VistaraColors.bodyText,
             ),
           ),
         ],
