@@ -132,7 +132,7 @@ class ApiService {
       // ==========================================================
 
       final streamedResponse = await request.send().timeout(
-        const Duration(seconds: 90),
+        const Duration(seconds: 120),
         onTimeout: () {
           throw AiOverloadedException(
             message:
