@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../models/contract_report.dart';
 import '../theme/vistara_theme.dart';
+import 'main_navigation.dart';
 
 class RiskDetailScreen extends StatelessWidget {
   final ClauseRisk risk;
@@ -14,6 +15,15 @@ class RiskDetailScreen extends StatelessWidget {
     required this.risk,
     this.pageNumber,
   });
+
+  void _navigateToTab(BuildContext context, int index) {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => MainNavigation(initialIndex: index),
+      ),
+      (route) => false,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,24 +37,20 @@ class RiskDetailScreen extends StatelessWidget {
 
             Expanded(
               child: SingleChildScrollView(
-                padding:
-                const EdgeInsets.fromLTRB(
+                padding: const EdgeInsets.fromLTRB(
                   20,
                   18,
                   20,
                   28,
                 ),
                 child: Column(
-                  crossAxisAlignment:
-                  CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildRiskHeader(),
 
                     const SizedBox(height: 24),
 
-                    _sectionTitle(
-                      'Original Clause',
-                    ),
+                    _sectionTitle('Original Clause'),
 
                     const SizedBox(height: 10),
 
@@ -63,9 +69,7 @@ class RiskDetailScreen extends StatelessWidget {
 
                     const SizedBox(height: 26),
 
-                    _sectionTitle(
-                      'What does this mean?',
-                    ),
+                    _sectionTitle('What does this mean?'),
 
                     const SizedBox(height: 9),
 
@@ -74,26 +78,20 @@ class RiskDetailScreen extends StatelessWidget {
                       style: GoogleFonts.poppins(
                         fontSize: 14,
                         height: 1.65,
-                        color:
-                        VistaraColors.bodyText,
+                        color: VistaraColors.bodyText,
                       ),
                     ),
 
                     const SizedBox(height: 26),
 
-                    _sectionTitle(
-                      'Why is it risky?',
-                    ),
+                    _sectionTitle('Why is it risky?'),
 
                     const SizedBox(height: 12),
 
                     _buildRiskReason(
-                      icon:
-                      Icons.warning_amber_rounded,
-                      title:
-                      _riskReasonTitle(),
-                      description:
-                      _riskReasonDescription(),
+                      icon: Icons.warning_amber_rounded,
+                      title: _riskReasonTitle(),
+                      description: _riskReasonDescription(),
                     ),
 
                     const SizedBox(height: 20),
@@ -115,26 +113,17 @@ class RiskDetailScreen extends StatelessWidget {
                         ),
                         label: Text(
                           'See What Could Happen',
-                          style:
-                          GoogleFonts.poppins(
+                          style: GoogleFonts.poppins(
                             fontSize: 13,
-                            fontWeight:
-                            FontWeight.w600,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor:
-                          VistaraColors
-                              .ochreAmber,
-                          foregroundColor:
-                          Colors.white,
+                          backgroundColor: VistaraColors.ochreAmber,
+                          foregroundColor: Colors.white,
                           elevation: 0,
-                          shape:
-                          RoundedRectangleBorder(
-                            borderRadius:
-                            BorderRadius.circular(
-                              14,
-                            ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
                       ),
@@ -147,8 +136,7 @@ class RiskDetailScreen extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: GoogleFonts.poppins(
                         fontSize: 10,
-                        color:
-                        VistaraColors.mutedText,
+                        color: VistaraColors.mutedText,
                       ),
                     ),
                   ],
@@ -159,36 +147,26 @@ class RiskDetailScreen extends StatelessWidget {
         ),
       ),
 
-      bottomNavigationBar:
-      _buildBottomNavigation(),
+      bottomNavigationBar: _buildBottomNavigation(context),
     );
   }
 
   Widget _buildHeader(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(
-        18,
-        10,
-        18,
-        10,
-      ),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
       decoration: BoxDecoration(
         color: VistaraColors.lilacWhite,
         border: Border(
           bottom: BorderSide(
-            color: VistaraColors.lavenderGray
-                .withValues(alpha: 0.18),
+            color: VistaraColors.lavenderGray.withValues(alpha: 0.18),
           ),
         ),
       ),
       child: Row(
         children: [
           IconButton(
-            onPressed: () =>
-                Navigator.pop(context),
-            icon: const Icon(
-              Icons.arrow_back_rounded,
-            ),
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.arrow_back_rounded),
           ),
 
           Expanded(
@@ -197,8 +175,7 @@ class RiskDetailScreen extends StatelessWidget {
               style: GoogleFonts.poppins(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
-                color:
-                VistaraColors.plumCharcoal,
+                color: VistaraColors.plumCharcoal,
               ),
             ),
           ),
@@ -221,27 +198,21 @@ class RiskDetailScreen extends StatelessWidget {
     final color = _riskColor();
 
     return Column(
-      crossAxisAlignment:
-      CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Container(
-              padding:
-              const EdgeInsets.symmetric(
+              padding: const EdgeInsets.symmetric(
                 horizontal: 12,
                 vertical: 7,
               ),
               decoration: BoxDecoration(
-                color: color.withValues(
-                  alpha: 0.12,
-                ),
-                borderRadius:
-                BorderRadius.circular(20),
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(20),
               ),
               child: Row(
-                mainAxisSize:
-                MainAxisSize.min,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.warning_amber_rounded,
@@ -253,8 +224,7 @@ class RiskDetailScreen extends StatelessWidget {
                     '${risk.severity.toUpperCase()} RISK',
                     style: GoogleFonts.poppins(
                       fontSize: 10,
-                      fontWeight:
-                      FontWeight.w700,
+                      fontWeight: FontWeight.w700,
                       color: color,
                     ),
                   ),
@@ -270,17 +240,14 @@ class RiskDetailScreen extends StatelessWidget {
                   Icon(
                     Icons.description_outlined,
                     size: 16,
-                    color:
-                    VistaraColors.mutedText,
+                    color: VistaraColors.mutedText,
                   ),
                   const SizedBox(width: 5),
                   Text(
                     'Page $pageNumber',
-                    style:
-                    GoogleFonts.poppins(
+                    style: GoogleFonts.poppins(
                       fontSize: 11,
-                      color:
-                      VistaraColors.mutedText,
+                      color: VistaraColors.mutedText,
                     ),
                   ),
                 ],
@@ -295,8 +262,7 @@ class RiskDetailScreen extends StatelessWidget {
           style: GoogleFonts.poppins(
             fontSize: 27,
             fontWeight: FontWeight.w700,
-            color:
-            VistaraColors.plumCharcoal,
+            color: VistaraColors.plumCharcoal,
           ),
         ),
       ],
@@ -319,16 +285,10 @@ class RiskDetailScreen extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(
-        18,
-        17,
-        18,
-        17,
-      ),
+      padding: const EdgeInsets.fromLTRB(18, 17, 18, 17),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius:
-        BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(15),
         border: Border(
           left: BorderSide(
             color: color,
@@ -337,9 +297,7 @@ class RiskDetailScreen extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
-              alpha: 0.025,
-            ),
+            color: Colors.black.withValues(alpha: 0.025),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -367,24 +325,20 @@ class RiskDetailScreen extends StatelessWidget {
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius:
-        BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(15),
         border: Border.all(
-          color: VistaraColors.lavenderGray
-              .withValues(alpha: 0.22),
+          color: VistaraColors.lavenderGray.withValues(alpha: 0.22),
         ),
       ),
       child: Row(
-        crossAxisAlignment:
-        CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             width: 38,
             height: 38,
             decoration: BoxDecoration(
               color: const Color(0xFFFFD8D5),
-              borderRadius:
-              BorderRadius.circular(11),
+              borderRadius: BorderRadius.circular(11),
             ),
             child: Icon(
               icon,
@@ -397,29 +351,23 @@ class RiskDetailScreen extends StatelessWidget {
 
           Expanded(
             child: Column(
-              crossAxisAlignment:
-              CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
-                  style:
-                  GoogleFonts.poppins(
+                  style: GoogleFonts.poppins(
                     fontSize: 13,
-                    fontWeight:
-                    FontWeight.w600,
-                    color: VistaraColors
-                        .plumCharcoal,
+                    fontWeight: FontWeight.w600,
+                    color: VistaraColors.plumCharcoal,
                   ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   description,
-                  style:
-                  GoogleFonts.poppins(
+                  style: GoogleFonts.poppins(
                     fontSize: 12,
                     height: 1.45,
-                    color: VistaraColors
-                        .mutedText,
+                    color: VistaraColors.mutedText,
                   ),
                 ),
               ],
@@ -434,10 +382,8 @@ class RiskDetailScreen extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: VistaraColors.softLavender
-            .withValues(alpha: 0.55),
-        borderRadius:
-        BorderRadius.circular(14),
+        color: VistaraColors.softLavender.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         children: [
@@ -454,8 +400,7 @@ class RiskDetailScreen extends StatelessWidget {
             style: GoogleFonts.poppins(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color:
-              VistaraColors.plumCharcoal,
+              color: VistaraColors.plumCharcoal,
             ),
           ),
 
@@ -466,8 +411,7 @@ class RiskDetailScreen extends StatelessWidget {
             style: GoogleFonts.poppins(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color:
-              VistaraColors.ochreAmber,
+              color: VistaraColors.ochreAmber,
             ),
           ),
         ],
@@ -513,9 +457,9 @@ class RiskDetailScreen extends StatelessWidget {
                     ClipboardData(text: risk.suggestedCounterClause),
                   );
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: const Text('Copied to clipboard'),
-                      duration: const Duration(seconds: 2),
+                    const SnackBar(
+                      content: Text('Copied to clipboard'),
+                      duration: Duration(seconds: 2),
                       behavior: SnackBarBehavior.floating,
                     ),
                   );
@@ -561,39 +505,27 @@ class RiskDetailScreen extends StatelessWidget {
       backgroundColor: Colors.transparent,
       builder: (_) {
         return Container(
-          constraints:
-          const BoxConstraints(
-            maxHeight: 620,
-          ),
+          constraints: const BoxConstraints(maxHeight: 620),
           decoration: BoxDecoration(
             color: VistaraColors.lilacWhite,
-            borderRadius:
-            const BorderRadius.vertical(
+            borderRadius: const BorderRadius.vertical(
               top: Radius.circular(28),
             ),
           ),
           child: SafeArea(
             top: false,
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
-                22,
-                12,
-                22,
-                24,
-              ),
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
               child: Column(
-                crossAxisAlignment:
-                CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Center(
                     child: Container(
                       width: 42,
                       height: 5,
                       decoration: BoxDecoration(
-                        color: VistaraColors
-                            .lavenderGray,
-                        borderRadius:
-                        BorderRadius.circular(5),
+                        color: VistaraColors.lavenderGray,
+                        borderRadius: BorderRadius.circular(5),
                       ),
                     ),
                   ),
@@ -605,23 +537,17 @@ class RiskDetailScreen extends StatelessWidget {
                       Expanded(
                         child: Text(
                           'What could happen?',
-                          style:
-                          GoogleFonts.poppins(
+                          style: GoogleFonts.poppins(
                             fontSize: 25,
-                            fontWeight:
-                            FontWeight.w700,
-                            color: VistaraColors
-                                .plumCharcoal,
+                            fontWeight: FontWeight.w700,
+                            color: VistaraColors.plumCharcoal,
                           ),
                         ),
                       ),
 
                       IconButton(
-                        onPressed: () =>
-                            Navigator.pop(context),
-                        icon: const Icon(
-                          Icons.close_rounded,
-                        ),
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close_rounded),
                       ),
                     ],
                   ),
@@ -630,73 +556,59 @@ class RiskDetailScreen extends StatelessWidget {
 
                   _scenarioStep(
                     number: 'STEP 1',
-                    icon:
-                    Icons.description_outlined,
+                    icon: Icons.description_outlined,
                     title: 'Contract condition',
-                    text:
-                    'The agreement contains the flagged term described above.',
+                    text: 'The agreement contains the flagged term described above.',
                   ),
 
                   _scenarioArrow(),
 
                   _scenarioStep(
                     number: 'STEP 2',
-                    icon:
-                    Icons.notifications_none_rounded,
+                    icon: Icons.notifications_none_rounded,
                     title: 'What you need to notice',
-                    text:
-                    risk.plainExplanation,
+                    text: risk.plainExplanation,
                   ),
 
                   _scenarioArrow(),
 
                   _scenarioStep(
                     number: 'OUTCOME',
-                    icon:
-                    Icons.gavel_outlined,
+                    icon: Icons.gavel_outlined,
                     title: 'Possible consequence',
-                    text:
-                    risk.worstCaseScenario,
+                    text: risk.worstCaseScenario,
                   ),
 
                   const SizedBox(height: 22),
 
                   Container(
                     width: double.infinity,
-                    padding:
-                    const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius:
-                      BorderRadius.circular(13),
+                      borderRadius: BorderRadius.circular(13),
                       border: Border.all(
-                        color: VistaraColors
-                            .lavenderGray
-                            .withValues(
+                        color: VistaraColors.lavenderGray.withValues(
                           alpha: 0.3,
                         ),
                       ),
                     ),
                     child: Row(
-                      crossAxisAlignment:
-                      CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Icon(
                           Icons.info_outline_rounded,
                           size: 18,
-                          color:
-                          VistaraColors.mutedText,
+                          color: VistaraColors.mutedText,
                         ),
                         const SizedBox(width: 9),
                         Expanded(
                           child: Text(
                             'Illustrative scenario based on the analyzed clause. This is not a prediction or legal conclusion.',
-                            style:
-                            GoogleFonts.poppins(
+                            style: GoogleFonts.poppins(
                               fontSize: 10,
                               height: 1.45,
-                              color: VistaraColors
-                                  .mutedText,
+                              color: VistaraColors.mutedText,
                             ),
                           ),
                         ),
@@ -719,20 +631,16 @@ class RiskDetailScreen extends StatelessWidget {
     required String text,
   }) {
     return Row(
-      crossAxisAlignment:
-      CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           width: 43,
           height: 43,
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius:
-            BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(13),
             border: Border.all(
-              color: VistaraColors
-                  .lavenderGray
-                  .withValues(alpha: 0.35),
+              color: VistaraColors.lavenderGray.withValues(alpha: 0.35),
             ),
           ),
           child: Icon(
@@ -746,8 +654,7 @@ class RiskDetailScreen extends StatelessWidget {
 
         Expanded(
           child: Column(
-            crossAxisAlignment:
-            CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 number,
@@ -755,8 +662,7 @@ class RiskDetailScreen extends StatelessWidget {
                   fontSize: 9,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.7,
-                  color:
-                  VistaraColors.mutedText,
+                  color: VistaraColors.mutedText,
                 ),
               ),
               const SizedBox(height: 4),
@@ -764,10 +670,8 @@ class RiskDetailScreen extends StatelessWidget {
                 title,
                 style: GoogleFonts.poppins(
                   fontSize: 14,
-                  fontWeight:
-                  FontWeight.w600,
-                  color:
-                  VistaraColors.plumCharcoal,
+                  fontWeight: FontWeight.w600,
+                  color: VistaraColors.plumCharcoal,
                 ),
               ),
               const SizedBox(height: 3),
@@ -776,8 +680,7 @@ class RiskDetailScreen extends StatelessWidget {
                 style: GoogleFonts.poppins(
                   fontSize: 12,
                   height: 1.5,
-                  color:
-                  VistaraColors.bodyText,
+                  color: VistaraColors.bodyText,
                 ),
               ),
             ],
@@ -789,11 +692,7 @@ class RiskDetailScreen extends StatelessWidget {
 
   Widget _scenarioArrow() {
     return Padding(
-      padding: const EdgeInsets.only(
-        left: 20,
-        top: 8,
-        bottom: 8,
-      ),
+      padding: const EdgeInsets.only(left: 20, top: 8, bottom: 8),
       child: Icon(
         Icons.arrow_downward_rounded,
         size: 20,
@@ -802,14 +701,13 @@ class RiskDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildBottomNavigation() {
+  Widget _buildBottomNavigation(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(
           top: BorderSide(
-            color: VistaraColors.lavenderGray
-                .withValues(alpha: 0.2),
+            color: VistaraColors.lavenderGray.withValues(alpha: 0.2),
           ),
         ),
       ),
@@ -820,24 +718,34 @@ class RiskDetailScreen extends StatelessWidget {
           child: Row(
             children: [
               _navItem(
+                context,
                 Icons.home_outlined,
                 'Home',
+                0,
               ),
               _navItem(
+                context,
                 Icons.document_scanner_outlined,
                 'Analyze',
+                1,
               ),
               _navItem(
+                context,
                 Icons.history_rounded,
                 'Recent',
+                2,
               ),
               _navItem(
+                context,
                 Icons.bar_chart_outlined,
                 'Reports',
+                3,
               ),
               _navItem(
+                context,
                 Icons.settings_outlined,
                 'Settings',
+                4,
               ),
             ],
           ),
@@ -847,15 +755,16 @@ class RiskDetailScreen extends StatelessWidget {
   }
 
   Widget _navItem(
-      IconData icon,
-      String label,
-      ) {
+    BuildContext context,
+    IconData icon,
+    String label,
+    int tabIndex,
+  ) {
     return Expanded(
       child: InkWell(
-        onTap: () {},
+        onTap: () => _navigateToTab(context, tabIndex),
         child: Column(
-          mainAxisAlignment:
-          MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               icon,

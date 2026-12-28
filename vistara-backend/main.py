@@ -1,22 +1,24 @@
+import asyncio
+from collections import OrderedDict
+from difflib import SequenceMatcher
+from enum import Enum
+import hashlib
 import io
 import json
 import os
 import random
 import re
-import asyncio
-import tempfile
+import time
 import traceback
-from difflib import SequenceMatcher
-from enum import Enum
 from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
-import pdfplumber
 from PIL import Image
+import pdfplumber
 from pydantic import BaseModel, Field
 import pytesseract
 
@@ -125,7 +127,8 @@ class ExtractedPage(BaseModel):
     height: float = 842.0  # Standard A4 height fallback
     used_ocr: bool = False
     words: List[dict] = []  # Stores pdfplumber word dictionaries with x0, top, x1, bottom
-    
+
+
 # ============================================================================
 # MODULE 1: PII SANITIZER & PRIVACY REDACTION ENGINE
 # ============================================================================
@@ -169,6 +172,7 @@ def sanitize_pii(text: str) -> tuple[str, RedactionSummary]:
         ),
     )
     return sanitized, summary
+
 
 def extract_pii_bounding_boxes(pages: List[ExtractedPage]) -> List[BoundingBox]:
     """
@@ -214,7 +218,6 @@ def extract_pii_bounding_boxes(pages: List[ExtractedPage]) -> List[BoundingBox]:
 
             # 3. Run regex on each isolated column segment and box ONLY the matched words
             for seg in segments:
-                # Build string with character-to-word index tracking
                 seg_text = ""
                 char_to_word: List[int] = []
                 for idx, w in enumerate(seg):
@@ -250,6 +253,7 @@ def extract_pii_bounding_boxes(pages: List[ExtractedPage]) -> List[BoundingBox]:
                         )
 
     return pii_boxes
+
 
 # ============================================================================
 # MODULE 2: HYBRID OCR & PAGE-AWARE PDF EXTRACTION + SPATIAL WORDS
@@ -334,10 +338,6 @@ def validate_image(
     filename: str,
     content_type: Optional[str],
 ) -> None:
-    """
-    Validates image file size, extension, MIME type, and dimensions.
-    Raises HTTPException on failure.
-    """
     ext = os.path.splitext(filename.lower())[1]
     if ext not in ALLOWED_IMAGE_EXTENSIONS:
         raise HTTPException(
@@ -346,10 +346,6 @@ def validate_image(
         )
 
     if content_type and content_type.lower() not in ALLOWED_IMAGE_MIMETYPES:
-        # Treat octet-stream as "unset" — the client did not specify a real MIME
-        # type (Flutter's http package defaults to this when contentType is not
-        # explicitly passed). The extension has already been validated above, so
-        # accept it rather than rejecting a valid image.
         effective_ct = content_type.lower()
         if effective_ct != "application/octet-stream" and not effective_ct.startswith("image/"):
             raise HTTPException(
@@ -389,25 +385,17 @@ def validate_image(
 
 
 def ocr_image_bytes(file_bytes: bytes, filename: str, page_number: int) -> ExtractedPage:
-    """
-    Runs Tesseract OCR on a single image and returns an ExtractedPage.
-    Returns the page with a warning note in text if OCR fails rather than
-    raising, so the caller can decide to report the limitation instead of
-    silently skipping or hallucinating.
-    """
     standard_width = 595.0
     standard_height = 842.0
 
     try:
         with Image.open(io.BytesIO(file_bytes)) as img:
             width, height = float(img.size[0]), float(img.size[1])
-            # Convert to RGB for Tesseract compatibility (handles WEBP RGBA, etc.)
             rgb_img = img.convert("RGB")
 
         ocr_text = pytesseract.image_to_string(rgb_img).strip()
 
         if not ocr_text:
-            # OCR ran but produced no text — image may be blank/decorative
             warning = (
                 f"[WARNING: Image '{filename}' (page {page_number}) yielded no readable text. "
                 "It may be blank, decorative, or too low resolution for OCR.]"
@@ -447,10 +435,6 @@ def ocr_image_bytes(file_bytes: bytes, filename: str, page_number: int) -> Extra
 def extract_image_pages(
     image_files: List[tuple[bytes, str, Optional[str]]],
 ) -> tuple[List[ExtractedPage], str]:
-    """
-    Validates and OCR-processes a list of (file_bytes, filename, content_type) tuples.
-    Returns extracted pages in order, plus extraction_method="image_ocr".
-    """
     pages: List[ExtractedPage] = []
 
     for index, (file_bytes, filename, content_type) in enumerate(image_files, start=1):
@@ -552,10 +536,6 @@ def fuzzy_clause_match(clause_text: str, document_text: str) -> float:
 # ============================================================================
 
 def extract_clause_bounding_boxes(clause_text: str, page: ExtractedPage) -> List[BoundingBox]:
-    """
-    Matches verified clause tokens against pdfplumber word coordinates on the matched page,
-    merging words on the same line into clean highlight rectangles for the Flutter viewer.
-    """
     if not page.words or not clause_text.strip():
         return []
 
@@ -563,7 +543,6 @@ def extract_clause_bounding_boxes(clause_text: str, page: ExtractedPage) -> List
     if len(clause_tokens) < 4:
         return []
 
-    # Normalize extracted pdfplumber words
     page_word_objs = []
     for w in page.words:
         norm_w = normalize_for_matching(w.get("text", ""))
@@ -573,7 +552,6 @@ def extract_clause_bounding_boxes(clause_text: str, page: ExtractedPage) -> List
     if not page_word_objs:
         return []
 
-    # Locate starting sequence via anchor tokens
     anchor_len = min(5, len(clause_tokens))
     anchor_str = " ".join(clause_tokens[:anchor_len])
     best_start = -1
@@ -592,7 +570,6 @@ def extract_clause_bounding_boxes(clause_text: str, page: ExtractedPage) -> List
     end_idx = min(len(page_word_objs), best_start + len(clause_tokens))
     matched_words = [item[1] for item in page_word_objs[best_start:end_idx]]
 
-    # Group matched words by vertical line (top coordinate within 5pt tolerance)
     lines: List[List[dict]] = []
     for w in matched_words:
         placed = False
@@ -688,27 +665,77 @@ def verify_report_evidence(
 
 
 # ============================================================================
-# GEMINI RETRY HELPER
+# FREE-TIER PROTECTION: CACHE, CONCURRENCY GUARD & SMART 429 HANDLING
 # ============================================================================
 
-# Errors that signal a transient overload rather than a permanent failure.
-_TRANSIENT_ERROR_SIGNALS = (
-    "503",
-    "UNAVAILABLE",
-    "429",
-    "RESOURCE_EXHAUSTED",
-    "overloaded",
-    "rate limit",
-    "quota",
-)
+# 1. In-memory LRU + TTL cache (zero cost, saves free-tier quota on re-tests)
+CACHE_MAX_ITEMS = 100
+CACHE_TTL_SECONDS = 3600 * 6  # 6 hours
+_REPORT_CACHE: OrderedDict[str, tuple[float, ContractReport]] = OrderedDict()
 
-MAX_RETRY_ATTEMPTS = 3
-RETRY_BASE_DELAY_S = 1.5   # seconds — doubles each attempt + jitter
+
+def _make_cache_key(sanitized_text: str, redact_pii: bool, model_name: str) -> str:
+    payload = f"{model_name}|redact={redact_pii}|{sanitized_text}".encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _get_cached_report(key: str) -> Optional[ContractReport]:
+    entry = _REPORT_CACHE.get(key)
+    if not entry:
+        return None
+    ts, report = entry
+    if time.time() - ts > CACHE_TTL_SECONDS:
+        _REPORT_CACHE.pop(key, None)
+        return None
+    _REPORT_CACHE.move_to_end(key)
+    return report
+
+
+def _set_cached_report(key: str, report: ContractReport) -> None:
+    _REPORT_CACHE[key] = (time.time(), report)
+    _REPORT_CACHE.move_to_end(key)
+    while len(_REPORT_CACHE) > CACHE_MAX_ITEMS:
+        _REPORT_CACHE.popitem(last=False)
+
+
+# 2. Serialize Gemini calls (prevents burst collisions on free-tier RPM/TPM)
+_GEMINI_SEMAPHORE = asyncio.Semaphore(1)
+_MIN_SECONDS_BETWEEN_CALLS = 4.0  # Free-tier pacing guard (~15 RPM safe)
+_last_gemini_call_ts: float = 0.0
+
+# 3. Model cooldown tracker (if a model returns 429, skip it until cooldown expires)
+_MODEL_COOLDOWN_UNTIL: Dict[str, float] = {}
+
+# 4. Simple per-IP request cooldown (zero cost, no extra package)
+_IP_LAST_HIT: Dict[str, float] = {}
+IP_MIN_INTERVAL_SECONDS = 3.0
+MAX_CONTRACT_CHARS = 120_000  # Prevents blowing free-tier TPM in one request
+
+MAX_RETRY_ATTEMPTS = 2
+RETRY_BASE_DELAY_S = 2.0
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    msg = str(exc).upper()
+    return any(sig in msg for sig in ("429", "RESOURCE_EXHAUSTED", "RATE LIMIT", "QUOTA"))
+
+
+def _is_overload_error(exc: Exception) -> bool:
+    msg = str(exc).upper()
+    return any(sig in msg for sig in ("503", "UNAVAILABLE", "OVERLOADED", "TIMEOUT"))
 
 
 def _is_transient_error(exc: Exception) -> bool:
-    msg = str(exc).upper()
-    return any(sig.upper() in msg for sig in _TRANSIENT_ERROR_SIGNALS)
+    return _is_rate_limit_error(exc) or _is_overload_error(exc)
+
+
+def _extract_retry_after(exc: Optional[Exception], default: float = 30.0) -> float:
+    if exc is None:
+        return default
+    m = re.search(r"retry\s*(?:in|after)?\s*([\d.]+)\s*s", str(exc), re.IGNORECASE)
+    if m:
+        return min(60.0, max(5.0, float(m.group(1))))
+    return default
 
 
 async def _call_gemini_with_retry(
@@ -718,42 +745,72 @@ async def _call_gemini_with_retry(
     response_schema: dict,
 ) -> str:
     """
-    Calls a single Gemini model with up to MAX_RETRY_ATTEMPTS attempts.
-    Uses exponential backoff with ±30 % jitter on transient errors.
-    Returns the raw response text, or raises the last exception.
+    Calls a single Gemini model safely:
+    - Runs blocking SDK call in a worker thread (asyncio.to_thread)
+    - Paces requests to avoid tripping free-tier RPM
+    - Fails fast on 429 (sets model cooldown instead of hammering retries)
+    - Retries only genuine 503/UNAVAILABLE transient errors
     """
+    global _last_gemini_call_ts
+
+    cooldown_until = _MODEL_COOLDOWN_UNTIL.get(model_name, 0.0)
+    if time.time() < cooldown_until:
+        wait_left = int(cooldown_until - time.time())
+        raise RuntimeError(f"429 cooldown active for {model_name} ({wait_left}s remaining)")
+
     last_exc: Optional[Exception] = None
 
     for attempt in range(1, MAX_RETRY_ATTEMPTS + 1):
         try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=user_prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    temperature=0.2,
-                    response_mime_type="application/json",
-                    response_schema=response_schema,
-                ),
-            )
+            async with _GEMINI_SEMAPHORE:
+                elapsed = time.time() - _last_gemini_call_ts
+                if elapsed < _MIN_SECONDS_BETWEEN_CALLS:
+                    await asyncio.sleep(_MIN_SECONDS_BETWEEN_CALLS - elapsed)
+
+                _last_gemini_call_ts = time.time()
+
+                response = await asyncio.to_thread(
+                    client.models.generate_content,
+                    model=model_name,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_PROMPT,
+                        temperature=0.2,
+                        response_mime_type="application/json",
+                        response_schema=response_schema,
+                    ),
+                )
+
             if response and response.text:
                 return response.text
             raise RuntimeError(f"Empty response from {model_name}")
+
         except Exception as exc:
             last_exc = exc
-            if _is_transient_error(exc) and attempt < MAX_RETRY_ATTEMPTS:
-                delay = RETRY_BASE_DELAY_S * (2 ** (attempt - 1))
-                jitter = delay * random.uniform(-0.3, 0.3)
-                wait = max(0.5, delay + jitter)
+
+            if _is_rate_limit_error(exc):
+                cooldown = _extract_retry_after(exc, default=45.0)
+                _MODEL_COOLDOWN_UNTIL[model_name] = time.time() + cooldown
                 print(
-                    f"⚠️  {model_name} transient error (attempt {attempt}/{MAX_RETRY_ATTEMPTS}). "
-                    f"Retrying in {wait:.1f}s — {exc}"
+                    f"⚠️  {model_name} hit 429/quota. Cooling down for {cooldown:.0f}s "
+                    f"instead of retry-hammering."
+                )
+                raise
+
+            if _is_overload_error(exc) and attempt < MAX_RETRY_ATTEMPTS:
+                delay = RETRY_BASE_DELAY_S * (2 ** (attempt - 1))
+                wait = max(1.0, delay + delay * random.uniform(-0.2, 0.2))
+                print(
+                    f"⚠️  {model_name} overload (attempt {attempt}/{MAX_RETRY_ATTEMPTS}). "
+                    f"Retrying in {wait:.1f}s..."
                 )
                 await asyncio.sleep(wait)
                 continue
-            raise  # Non-transient or final attempt — propagate immediately
 
-    raise last_exc  # Should not be reached, but satisfies type checker
+            raise
+
+    assert last_exc is not None
+    raise last_exc
 
 
 # ============================================================================
@@ -776,16 +833,62 @@ Return ONLY valid JSON matching the schema.
 """
 
 
+def _build_mock_report(
+    filename: str,
+    extraction_method: str,
+    redaction_summary: RedactionSummary,
+) -> ContractReport:
+    return ContractReport(
+        filename=filename,
+        overall_score=48,
+        risk_level="High",
+        high_risk_count=1,
+        medium_risk_count=1,
+        low_risk_count=0,
+        extraction_method=extraction_method,
+        redaction_summary=redaction_summary,
+        key_dates_and_obligations=[
+            KeyDateObligation(
+                date_or_period="30 days before renewal",
+                obligation="Written notice required to prevent auto-renewal.",
+            )
+        ],
+        missing_protections=["No liability cap", "No dispute jurisdiction"],
+        flagged_clauses=[
+            ClauseRisk(
+                clause_text="Mock mode sample clause for offline/zero-quota testing.",
+                severity=SeverityLevel.high,
+                category="Automatic Renewal",
+                plain_explanation="Contract renews automatically unless cancelled in advance.",
+                worst_case_scenario="Locked in for another term without realizing.",
+                suggested_counter_clause="Either party may terminate with 30 days written notice.",
+                evidence_verified=False,
+                match_confidence=0.0,
+            )
+        ],
+    )
+
+
 async def analyze_with_gemini(
     contract_text: str,
     filename: str,
     pages: List[ExtractedPage],
     extraction_method: str,
     redaction_summary: RedactionSummary,
+    redact_pii: bool = True,
 ) -> ContractReport:
+    cache_key = _make_cache_key(contract_text, redact_pii, GEMINI_MODEL)
+    cached = _get_cached_report(cache_key)
+    if cached is not None:
+        print(f"♻️  Cache hit for {filename} (0 Gemini calls used)")
+        return cached.model_copy(update={"filename": filename})
+
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=500, detail="GEMINI_API_KEY is missing in .env")
+
+    if len(contract_text) > MAX_CONTRACT_CHARS:
+        contract_text = contract_text[:MAX_CONTRACT_CHARS] + "\n[...truncated for size limit...]"
 
     try:
         client = genai.Client(api_key=api_key)
@@ -848,18 +951,19 @@ async def analyze_with_gemini(
             ],
         }
 
-        candidate_models = [
-            GEMINI_MODEL,
-            "gemini-3.6-flash",
-            "gemini-3.8-flash-lite",
-        ]
-        # Remove duplicates while preserving order
-        candidate_models = list(dict.fromkeys(candidate_models))
+        candidate_models = list(
+            dict.fromkeys(
+                [
+                    GEMINI_MODEL,
+                    "gemini-3.6-flash",
+                    "gemini-3.5-flash-lite",
+                ]
+            )
+        )
 
         response_text: Optional[str] = None
         last_error: Optional[Exception] = None
 
-        # Try each model in fallback cascade, using retries for each
         for model_name in candidate_models:
             try:
                 response_text = await _call_gemini_with_retry(
@@ -869,43 +973,47 @@ async def analyze_with_gemini(
                     response_schema=response_schema,
                 )
                 print(f"✅ Successfully analyzed with model: {model_name}")
-                break  # Success — stop cascade
+                break
             except Exception as model_err:
                 last_error = model_err
                 if not _is_transient_error(model_err):
-                    # Non-transient error — propagate immediately without trying other models
                     raise
-                print(
-                    f"⚠️  Model {model_name} exhausted all retries. "
-                    f"Trying next model in cascade..."
-                )
+                print(f"⚠️  Model {model_name} failed transiently. Trying next model in cascade...")
                 continue
 
-        # If all models + retries failed with transient errors, return clean 503
         if not response_text:
+            is_quota = last_error is not None and _is_rate_limit_error(last_error)
+            retry_after = int(_extract_retry_after(last_error, default=45.0)) if is_quota else 15
+            status_code = 429 if is_quota else 503
             error_detail = {
                 "error_code": "AI_OVERLOADED",
                 "message": (
-                    "The AI analysis service is temporarily busy. "
-                    "Please try again in a few moments or use the demo fallback."
+                    f"Free-tier rate limit reached. Please wait ~{retry_after}s and try again, "
+                    "or load the sample demo report."
+                    if is_quota
+                    else "The AI analysis service is temporarily busy. Please try again in a few moments."
                 ),
+                "retry_after_seconds": retry_after,
                 "technical_detail": str(last_error) if last_error else "All models unavailable",
             }
             raise HTTPException(
-                status_code=503,
+                status_code=status_code,
                 detail=error_detail,
+                headers={"Retry-After": str(retry_after)},
             )
 
         report_data = json.loads(response_text)
         report_data["filename"] = filename
         report = ContractReport(**report_data)
 
-        return verify_report_evidence(
+        verified_report = verify_report_evidence(
             report=report,
             pages=pages,
             extraction_method=extraction_method,
             redaction_summary=redaction_summary,
         )
+        _set_cached_report(cache_key, verified_report)
+        return verified_report
 
     except HTTPException:
         raise
@@ -925,21 +1033,33 @@ async def root():
 
 @app.post("/analyze", response_model=ContractReport)
 async def analyze_contract(
+    request: Request,
     mock: bool = Query(False),
-    redact_pii: bool = Query(True),  # Toggleable from Flutter UI
+    redact_pii: bool = Query(True),
     file: Optional[UploadFile] = File(None),
     images: Optional[List[UploadFile]] = File(None),
     text: Optional[str] = Form(None),
 ):
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    last_hit = _IP_LAST_HIT.get(client_ip, 0.0)
+    if now - last_hit < IP_MIN_INTERVAL_SECONDS:
+        wait_s = round(IP_MIN_INTERVAL_SECONDS - (now - last_hit), 1)
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error_code": "AI_OVERLOADED",
+                "message": f"Please wait {wait_s}s before sending another analysis request.",
+                "retry_after_seconds": max(1, int(wait_s)),
+            },
+            headers={"Retry-After": str(max(1, int(wait_s)))},
+        )
+    _IP_LAST_HIT[client_ip] = now
+
     filename = "contract.txt"
     contract_text = ""
     extracted_pages: List[ExtractedPage] = []
     extraction_method = "raw_text"
-
-    # ------------------------------------------------------------------
-    # INPUT ROUTING
-    # Priority: PDF file > images > text
-    # ------------------------------------------------------------------
 
     if file is not None:
         filename = file.filename or "upload.pdf"
@@ -955,12 +1075,10 @@ async def analyze_contract(
             extracted_pages = extract_text_input(contract_text)
 
     elif images and len(images) > 0:
-        # Filter out any None/empty entries FastAPI may inject
         valid_images = [img for img in images if img is not None and img.filename]
         if not valid_images:
             raise HTTPException(status_code=422, detail="No valid image files provided.")
 
-        # Build filename from first image for the report
         filename = valid_images[0].filename or "image_upload"
 
         image_tuples: List[tuple[bytes, str, Optional[str]]] = []
@@ -971,7 +1089,6 @@ async def analyze_contract(
         extracted_pages, extraction_method = extract_image_pages(image_tuples)
         contract_text = combine_pages(extracted_pages)
 
-        # Use a combined display name when multiple images are uploaded
         if len(valid_images) > 1:
             filename = f"{len(valid_images)} images"
 
@@ -984,7 +1101,6 @@ async def analyze_contract(
     if not contract_text.strip():
         raise HTTPException(status_code=422, detail="Could not extract any readable text.")
 
-    # Apply PII Redaction before sending to LLM
     redaction_summary = RedactionSummary()
     llm_input_text = contract_text
     if redact_pii:
@@ -997,10 +1113,18 @@ async def analyze_contract(
         for p in extracted_pages:
             p.text, _ = sanitize_pii(p.text)
 
+    if mock:
+        return _build_mock_report(
+            filename=filename,
+            extraction_method=extraction_method,
+            redaction_summary=redaction_summary,
+        )
+
     return await analyze_with_gemini(
         contract_text=llm_input_text,
         filename=filename,
         pages=extracted_pages,
         extraction_method=extraction_method,
         redaction_summary=redaction_summary,
+        redact_pii=redact_pii,
     )

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -47,8 +46,7 @@ class ApiService {
   // ============================================================
   // ANALYZE CONTRACT
   // ============================================================
-
-  Future<Map<String, dynamic>> analyzeContract({
+Future<Map<String, dynamic>> analyzeContract({
     Uint8List? fileBytes,
     String? filename,
     List<({Uint8List bytes, String name})>? imageFiles,
@@ -128,7 +126,7 @@ class ApiService {
       debugPrint('========================================');
 
       // ==========================================================
-      // SEND REQUEST (with 90-second timeout across all platforms)
+      // SEND REQUEST (with 120-second timeout across all platforms)
       // ==========================================================
 
       final streamedResponse = await request.send().timeout(
@@ -181,6 +179,12 @@ class ApiService {
 
       String errorMessage = 'Failed to analyze contract.';
       String? errorCode;
+      int? retryAfterSeconds;
+
+      final retryHeader = response.headers['retry-after'];
+      if (retryHeader != null) {
+        retryAfterSeconds = int.tryParse(retryHeader.trim());
+      }
 
       try {
         final decoded = jsonDecode(response.body);
@@ -189,6 +193,9 @@ class ApiService {
           if (detail is Map<String, dynamic>) {
             errorCode = detail['error_code']?.toString();
             errorMessage = detail['message']?.toString() ?? errorMessage;
+            retryAfterSeconds ??= int.tryParse(
+              detail['retry_after_seconds']?.toString() ?? '',
+            );
           } else if (detail != null) {
             errorMessage = detail.toString();
           }
@@ -201,13 +208,17 @@ class ApiService {
 
       if (response.statusCode == 401) {
         errorMessage = 'Gemini authentication failed. Please check the API key.';
-      } else if (response.statusCode == 429) {
-        errorMessage = 'Gemini API quota has been exceeded. Please try again later.';
-      } else if (response.statusCode == 503 || errorCode == 'AI_OVERLOADED') {
+      } else if (response.statusCode == 429 ||
+          response.statusCode == 503 ||
+          errorCode == 'AI_OVERLOADED') {
+        final waitHint = retryAfterSeconds != null && retryAfterSeconds > 0
+            ? ' Please wait ~$retryAfterSeconds seconds and retry.'
+            : '';
         throw AiOverloadedException(
           message: errorMessage.isNotEmpty
-              ? errorMessage
-              : 'The AI analysis service is temporarily busy.',
+              ? '$errorMessage$waitHint'
+              : 'The AI analysis service is temporarily busy.$waitHint',
+          retryAfterSeconds: retryAfterSeconds,
         );
       } else if (response.statusCode >= 500) {
         errorMessage = 'The Vistara backend encountered an error:\n$errorMessage';
@@ -247,12 +258,15 @@ class ApiService {
 // CUSTOM EXCEPTION — AI OVERLOADED
 // =============================================================================
 
-/// Thrown when the backend returns a 503 / AI_OVERLOADED error so the UI can
-/// show a targeted "Retry or Load Demo" state instead of a generic snackbar.
+/// Thrown when the backend returns a 429 / 503 / AI_OVERLOADED error so the UI
+/// can show a targeted "Retry or Load Demo" state instead of a generic snackbar.
 class AiOverloadedException implements Exception {
   final String message;
+  final int? retryAfterSeconds;
+
   const AiOverloadedException({
     this.message = 'The AI analysis service is temporarily busy.',
+    this.retryAfterSeconds,
   });
 
   @override
