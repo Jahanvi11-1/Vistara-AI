@@ -1,0 +1,62 @@
+name: Monthly Health Check
+
+on:
+  # Runs automatically on the 1st of every month at 09:00 UTC (2:30 PM IST)
+  schedule:
+    - cron: '0 9 1 * *'
+  # Lets you run it manually anytime from the GitHub Actions tab
+  workflow_dispatch:
+
+jobs:
+  flutter-check:
+    name: Flutter Analyze & Web Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vistara
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up latest stable Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Check Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze
+
+      - name: Test Web release build
+        run: flutter build web --release
+
+  backend-check:
+    name: Python Backend Dependency & Syntax Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vistara-backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Check Python syntax
+        run: python -m py_compile main.py
