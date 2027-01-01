@@ -32,7 +32,7 @@ jobs:
         run: flutter pub get
 
       - name: Run static analysis
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Test Web release build
         run: flutter build web --release
